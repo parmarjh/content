@@ -1,0 +1,379 @@
+{
+  "name": "AI Lead Scraper & Cold Email Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"]
+      },
+      "id": "n1",
+      "name": "Lead Search Request",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [-1400, 300],
+      "webhookId": "lead-search-request",
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_TELEGRAM_CRED", "name": "Telegram account" }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "niche",
+              "type": "string",
+              "value": "={{ $json.message.text.split('|')[0].trim() }}"
+            },
+            {
+              "id": "a2",
+              "name": "location",
+              "type": "string",
+              "value": "={{ $json.message.text.split('|')[1] ? $json.message.text.split('|')[1].trim() : 'New York, NY' }}"
+            },
+            {
+              "id": "a3",
+              "name": "chatId",
+              "type": "string",
+              "value": "={{ $json.message.chat.id }}"
+            }
+          ]
+        }
+      },
+      "id": "n2",
+      "name": "Extract Business Search",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-1160, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=🔎 Searching {{ $json.niche }} leads in {{ $json.location }}... this takes a minute.",
+        "additionalFields": {}
+      },
+      "id": "n3",
+      "name": "Processing Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [-920, 300],
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_TELEGRAM_CRED", "name": "Telegram account" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://serpapi.com/search.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "engine", "value": "google_maps" },
+            { "name": "q", "value": "={{ $('Extract Business Search').item.json.niche }}" },
+            { "name": "location", "value": "={{ $('Extract Business Search').item.json.location }}" },
+            { "name": "type", "value": "search" },
+            { "name": "api_key", "value": "REPLACE_SERPAPI_KEY" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n4",
+      "name": "Google maps search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-680, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "local_results",
+        "options": {}
+      },
+      "id": "n5",
+      "name": "Split business results",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [-440, 300]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            { "id": "b1", "name": "businessName", "type": "string", "value": "={{ $json.title }}" },
+            { "id": "b2", "name": "category", "type": "string", "value": "={{ $json.type }}" },
+            { "id": "b3", "name": "rating", "type": "number", "value": "={{ $json.rating }}" },
+            { "id": "b4", "name": "reviews", "type": "number", "value": "={{ $json.reviews }}" },
+            { "id": "b5", "name": "address", "type": "string", "value": "={{ $json.address }}" },
+            { "id": "b6", "name": "website", "type": "string", "value": "={{ $json.website || '' }}" },
+            { "id": "b7", "name": "phone", "type": "string", "value": "={{ $json.phone || '' }}" }
+          ]
+        }
+      },
+      "id": "n6",
+      "name": "Extract Business Search Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = [];\nfor (const item of $input.all()) {\n  const site = item.json.website || '';\n  const url = site ? (site.replace(/\\/$/, '') + '/contact') : '';\n  items.push({ json: { ...item.json, contactPageUrl: url, hasWebsite: !!site } });\n}\nreturn items;"
+      },
+      "id": "n7",
+      "name": "Generate Contact Page URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [40, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.hasWebsite ? $json.website : '' }}",
+        "options": {
+          "response": { "response": { "responseFormat": "text" } },
+          "timeout": 10000
+        },
+        "continueOnFail": true
+      },
+      "id": "n8",
+      "name": "Visit Business Website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [280, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\nconst emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g;\nfor (const item of $input.all()) {\n  const html = (item.json.data || item.json.body || '').toString();\n  const found = html.match(emailRegex) || [];\n  const unique = [...new Set(found)].filter(e => !e.includes('.png') && !e.includes('.jpg'));\n  results.push({ json: { ...item.json, emailAddress: unique[0] || '', allEmailsFound: unique } });\n}\nreturn results;"
+      },
+      "id": "n9",
+      "name": "Extract Business Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Business Name": "={{ $json.businessName }}",
+            "Category": "={{ $json.category }}",
+            "Rating": "={{ $json.rating }}",
+            "Reviews": "={{ $json.reviews }}",
+            "Address": "={{ $json.address }}",
+            "Email Address": "={{ $json.emailAddress }}",
+            "Website": "={{ $json.website }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "n10",
+      "name": "Save Lead Database",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [760, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "DmAunMpbKRPJGO1k", "name": "Google Sheets account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "id": "n11",
+      "name": "Load Lead Records",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1000, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "DmAunMpbKRPJGO1k", "name": "Google Sheets account" }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json['Email Address'] }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n12",
+      "name": "Email Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-1400, 620]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze this business for cold outreach fit and pain points:\nName: {{ $json['Business Name'] }}\nCategory: {{ $json['Category'] }}\nRating: {{ $json['Rating'] }} ({{ $json['Reviews'] }} reviews)\nAddress: {{ $json['Address'] }}\n\nReturn: likely pain points, why they'd need AI automation, and a one-line personalization hook.",
+        "options": {}
+      },
+      "id": "n13",
+      "name": "Analyze Business",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [-1160, 620]
+    },
+    {
+      "parameters": {
+        "model": "={{ 'openai/gpt-4o-mini' }}",
+        "options": {}
+      },
+      "id": "n14",
+      "name": "OpenRouter Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [-1160, 820],
+      "credentials": {
+        "openRouterApi": { "id": "REPLACE_OPENROUTER_CRED", "name": "OpenRouter account" }
+      }
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 10
+      },
+      "id": "n15",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [-1000, 820]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Extract Business Search').item.json.chatId }}",
+        "text": "=📋 Lead analyzed: {{ $('Load Lead Records').item.json['Business Name'] }}\n{{ $json.output }}",
+        "additionalFields": {}
+      },
+      "id": "n16",
+      "name": "Send Lead Analysis",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [-920, 620],
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_TELEGRAM_CRED", "name": "Telegram account" }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a short personalized cold outreach email (max 120 words) to {{ $('Load Lead Records').item.json['Business Name'] }} using this analysis:\n{{ $('Analyze Business').item.json.output }}\n\nReturn strictly JSON: { \"subject\": string, \"body\": string }",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "id": "n17",
+      "name": "Generate Personalized Email",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [-680, 620]
+    },
+    {
+      "parameters": {
+        "model": "={{ 'openai/gpt-4o-mini' }}",
+        "options": {}
+      },
+      "id": "n18",
+      "name": "OpenRouter Chat Model1",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [-680, 820],
+      "credentials": {
+        "openRouterApi": { "id": "REPLACE_OPENROUTER_CRED", "name": "OpenRouter account" }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"subject\": { \"type\": \"string\" },\n    \"body\": { \"type\": \"string\" }\n  },\n  \"required\": [\"subject\", \"body\"]\n}"
+      },
+      "id": "n19",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [-560, 820]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = [];\nfor (const item of $input.all()) {\n  const out = item.json.output || {};\n  items.push({ json: {\n    to: $('Load Lead Records').item.json['Email Address'],\n    subject: out.subject || 'Quick question about ' + $('Load Lead Records').item.json['Business Name'],\n    body: out.body || ''\n  }});\n}\nreturn items;"
+      },
+      "id": "n20",
+      "name": "Format Email Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 620]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "n21",
+      "name": "Send a message",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [-200, 620],
+      "webhookId": "send-cold-email",
+      "credentials": {
+        "gmailOAuth2": { "id": "REPLACE_GMAIL_CRED", "name": "Gmail account" }
+      }
+    }
+  ],
+  "connections": {
+    "Lead Search Request": { "main": [[{ "node": "Extract Business Search", "type": "main", "index": 0 }]] },
+    "Extract Business Search": { "main": [[{ "node": "Processing Notification", "type": "main", "index": 0 }]] },
+    "Processing Notification": { "main": [[{ "node": "Google maps search", "type": "main", "index": 0 }]] },
+    "Google maps search": { "main": [[{ "node": "Split business results", "type": "main", "index": 0 }]] },
+    "Split business results": { "main": [[{ "node": "Extract Business Search Fields", "type": "main", "index": 0 }]] },
+    "Extract Business Search Fields": { "main": [[{ "node": "Generate Contact Page URL", "type": "main", "index": 0 }]] },
+    "Generate Contact Page URL": { "main": [[{ "node": "Visit Business Website", "type": "main", "index": 0 }]] },
+    "Visit Business Website": { "main": [[{ "node": "Extract Business Email", "type": "main", "index": 0 }]] },
+    "Extract Business Email": { "main": [[{ "node": "Save Lead Database", "type": "main", "index": 0 }]] },
+    "Save Lead Database": { "main": [[{ "node": "Load Lead Records", "type": "main", "index": 0 }]] },
+    "Load Lead Records": { "main": [[{ "node": "Email Available?", "type": "main", "index": 0 }]] },
+    "Email Available?": { "main": [[{ "node": "Analyze Business", "type": "main", "index": 0 }], []] },
+    "Analyze Business": { "main": [[{ "node": "Send Lead Analysis", "type": "main", "index": 0 }]] },
+    "OpenRouter Chat Model": { "ai_languageModel": [[{ "node": "Analyze Business", "type": "ai_languageModel", "index": 0 }]] },
+    "Simple Memory": { "ai_memory": [[{ "node": "Analyze Business", "type": "ai_memory", "index": 0 }]] },
+    "Send Lead Analysis": { "main": [[{ "node": "Generate Personalized Email", "type": "main", "index": 0 }]] },
+    "OpenRouter Chat Model1": { "ai_languageModel": [[{ "node": "Generate Personalized Email", "type": "ai_languageModel", "index": 0 }]] },
+    "Structured Output Parser": { "ai_outputParser": [[{ "node": "Generate Personalized Email", "type": "ai_outputParser", "index": 0 }]] },
+    "Generate Personalized Email": { "main": [[{ "node": "Format Email Content", "type": "main", "index": 0 }]] },
+    "Format Email Content": { "main": [[{ "node": "Send a message", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "meta": { "instanceId": "shiva-ai-llp" }
+}
